@@ -239,7 +239,7 @@ static bool scroll_mode_key(
             ms->last_tick_ms   = ms->press_start_ms;
             scroll_emit_axis(ms, t, SCROLL_TAP_AMOUNT, 0.0);
             wl_display_flush(state->wl_display);
-            return true;
+            return ms->needs_clear;
         }
         return false;
 
@@ -251,7 +251,7 @@ static bool scroll_mode_key(
             ms->last_tick_ms   = ms->press_start_ms;
             scroll_emit_axis(ms, t, -SCROLL_TAP_AMOUNT, 0.0);
             wl_display_flush(state->wl_display);
-            return true;
+            return ms->needs_clear;
         }
         return false;
 
@@ -263,7 +263,7 @@ static bool scroll_mode_key(
             ms->last_tick_ms   = ms->press_start_ms;
             scroll_emit_axis(ms, t, 0.0, -SCROLL_TAP_AMOUNT);
             wl_display_flush(state->wl_display);
-            return true;
+            return ms->needs_clear;
         }
         return false;
 
@@ -275,7 +275,7 @@ static bool scroll_mode_key(
             ms->last_tick_ms   = ms->press_start_ms;
             scroll_emit_axis(ms, t, 0.0, SCROLL_TAP_AMOUNT);
             wl_display_flush(state->wl_display);
-            return true;
+            return ms->needs_clear;
         }
         return false;
 
@@ -428,13 +428,8 @@ scroll_mode_render(struct state *state, void *mode_state, cairo_t *cairo) {
 static bool scroll_mode_tick(struct state *state, void *mode_state) {
     struct scroll_mode_state *ms = mode_state;
 
-    // First frame after entering/switching must clear the surface once
-    if (ms->needs_clear) {
-        return false;
-    }
-
     if (!scroll_any_held(ms)) {
-        return true;
+        return false;
     }
 
     double now = scroll_now_ms();
@@ -469,8 +464,17 @@ static bool scroll_mode_tick(struct state *state, void *mode_state) {
 
 static bool scroll_mode_is_animating(struct state *state, void *mode_state) {
     (void)state;
+    (void)mode_state;
+    // Scroll ticks run off poll() timeout instead of wl_surface_frame to prevent
+    // empty-commit callback busy-loops.
+    return false;
+}
+
+static void scroll_mode_focus_lost(struct state *state, void *mode_state) {
     struct scroll_mode_state *ms = mode_state;
-    return scroll_any_held(ms);
+    ms->hold_down = ms->hold_up = ms->hold_left = ms->hold_right = false;
+    scroll_stop_axis(ms, (uint32_t)scroll_now_ms());
+    wl_display_flush(state->wl_display);
 }
 
 static void scroll_mode_free(void *mode_state) {
@@ -501,4 +505,5 @@ struct mode_interface scroll_mode_interface = {
     .restart      = scroll_mode_restart,
     .is_animating = scroll_mode_is_animating,
     .tick         = scroll_mode_tick,
+    .focus_lost   = scroll_mode_focus_lost,
 };

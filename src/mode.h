@@ -23,6 +23,7 @@ struct mode_interface {
     void (*restart)(struct state *, void *mode_state);
     bool (*is_animating)(struct state *, void *mode_state);
     bool (*tick)(struct state *, void *mode_state);
+    void (*focus_lost)(struct state *, void *mode_state);
 };
 
 extern struct mode_interface *mode_interfaces[];
@@ -42,6 +43,7 @@ void mode_handle_key_release(struct state *, xkb_keysym_t);
 void mode_render(struct state *, cairo_t *);
 bool mode_is_animating(struct state *);
 bool mode_tick_scroll(struct state *);
+void mode_handle_focus_lost(struct state *);
 void mode_switch_to(struct state *, char *name);
 
 #endif

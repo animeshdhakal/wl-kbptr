@@ -231,7 +231,7 @@ void mode_render(struct state *state, cairo_t *cairo) {
 }
 
 bool mode_is_animating(struct state *state) {
-    if (has_last_mode_returned(state)) {
+    if (state->current_mode < 0 || has_last_mode_returned(state)) {
         return false;
     }
 
@@ -246,7 +246,7 @@ bool mode_is_animating(struct state *state) {
 }
 
 bool mode_tick_scroll(struct state *state) {
-    if (has_last_mode_returned(state)) {
+    if (state->current_mode < 0 || has_last_mode_returned(state)) {
         return false;
     }
 
@@ -256,6 +256,17 @@ bool mode_tick_scroll(struct state *state) {
     }
 
     return iface->tick(state, state->mode_states[state->current_mode]);
+}
+
+void mode_handle_focus_lost(struct state *state) {
+    if (state->current_mode < 0 || has_last_mode_returned(state)) {
+        return;
+    }
+
+    struct mode_interface *iface = state->mode_interfaces[state->current_mode];
+    if (iface->focus_lost != NULL) {
+        iface->focus_lost(state, state->mode_states[state->current_mode]);
+    }
 }
 
 void mode_handle_key_release(struct state *state, xkb_keysym_t sym) {

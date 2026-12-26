@@ -14,11 +14,74 @@
 #include "xdg-output-unstable-v1-client-protocol.h"
 
 #include <cairo/cairo.h>
+#include <errno.h>
 #include <getopt.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <unistd.h>
+
+static volatile sig_atomic_t g_quit_signal = 0;
+
+static void handle_quit_signal(int sig) {
+    (void)sig;
+    g_quit_signal = 1;
+}
+
+static void single_instance_replace(char *pid_path, size_t pid_path_len) {
+    pid_path[0] = '\0';
+    const char *dir = getenv("XDG_RUNTIME_DIR");
+    if (dir == NULL || dir[0] == '\0') {
+        return;
+    }
+    int n = snprintf(pid_path, pid_path_len, "%s/wl-kbptr.pid", dir);
+    if (n <= 0 || (size_t)n >= pid_path_len) {
+        pid_path[0] = '\0';
+        return;
+    }
+
+    FILE *rf = fopen(pid_path, "r");
+    if (rf != NULL) {
+        long old_pid = 0;
+        if (fscanf(rf, "%ld", &old_pid) == 1 && old_pid > 1 &&
+            old_pid != (long)getpid()) {
+            if (kill((pid_t)old_pid, SIGTERM) == 0) {
+                for (int i = 0; i < 20; i++) {
+                    if (kill((pid_t)old_pid, 0) != 0 && errno == ESRCH) {
+                        break;
+                    }
+                    usleep(5000);
+                }
+            }
+        }
+        fclose(rf);
+    }
+
+    FILE *wf = fopen(pid_path, "w");
+    if (wf != NULL) {
+        fprintf(wf, "%ld\n", (long)getpid());
+        fclose(wf);
+    }
+}
+
+static void single_instance_remove(const char *pid_path) {
+    if (pid_path[0] == '\0') {
+        return;
+    }
+    FILE *rf = fopen(pid_path, "r");
+    if (rf != NULL) {
+        long pid = 0;
+        if (fscanf(rf, "%ld", &pid) == 1 && pid == (long)getpid()) {
+            fclose(rf);
+            unlink(pid_path);
+            return;
+        }
+        fclose(rf);
+    }
+}
 #include <wayland-client-protocol.h>
 #include <wayland-client.h>
 #include <wayland-util.h>
@@ -92,9 +155,7 @@ static void surface_callback_done(
     void *data, struct wl_callback *callback, uint32_t callback_data
 ) {
     struct state *state = data;
-    if (!mode_tick_scroll(state)) {
-        send_frame(state);
-    }
+    send_frame(state);
 
     wl_callback_destroy(state->wl_surface_callback);
     state->wl_surface_callback = NULL;
@@ -311,10 +372,21 @@ static void handle_keyboard_modifiers(
     );
 }
 
+static void handle_keyboard_leave(
+    void *data, struct wl_keyboard *keyboard, uint32_t serial,
+    struct wl_surface *surface
+) {
+    (void)keyboard;
+    (void)serial;
+    (void)surface;
+    struct seat *seat = data;
+    mode_handle_focus_lost(seat->state);
+}
+
 static const struct wl_keyboard_listener wl_keyboard_listener = {
     .keymap      = handle_keyboard_keymap,
     .enter       = noop,
-    .leave       = noop,
+    .leave       = handle_keyboard_leave,
     .key         = handle_keyboard_key,
     .modifiers   = handle_keyboard_modifiers,
     .repeat_info = noop,
@@ -955,8 +1027,48 @@ int main(int argc, char **argv) {
     wl_region_add(wl_region, 0, 0, 0, 0);
     wl_surface_set_input_region(state.wl_surface, wl_region);
 
+    char pid_path[512];
+    single_instance_replace(pid_path, sizeof(pid_path));
+    signal(SIGTERM, handle_quit_signal);
+    signal(SIGINT, handle_quit_signal);
+
     wl_surface_commit(state.wl_surface);
-    while (state.running && wl_display_dispatch(state.wl_display)) {}
+    int wl_fd = wl_display_get_fd(state.wl_display);
+    while (state.running && !g_quit_signal) {
+        int timeout_ms = mode_tick_scroll(&state) ? 8 : -1;
+
+        while (wl_display_prepare_read(state.wl_display) != 0) {
+            if (wl_display_dispatch_pending(state.wl_display) < 0) {
+                state.running = false;
+                break;
+            }
+        }
+        if (!state.running || g_quit_signal) {
+            wl_display_cancel_read(state.wl_display);
+            break;
+        }
+        if (wl_display_flush(state.wl_display) < 0) {
+            wl_display_cancel_read(state.wl_display);
+            break;
+        }
+
+        struct pollfd pfd = {.fd = wl_fd, .events = POLLIN};
+        int           ret = poll(&pfd, 1, timeout_ms);
+        if (ret > 0 && (pfd.revents & POLLIN)) {
+            if (wl_display_read_events(state.wl_display) < 0) {
+                break;
+            }
+            if (wl_display_dispatch_pending(state.wl_display) < 0) {
+                break;
+            }
+        } else {
+            wl_display_cancel_read(state.wl_display);
+            if (ret < 0 && errno != EINTR) {
+                break;
+            }
+        }
+    }
+    single_instance_remove(pid_path);
 
     wp_viewport_destroy(state.wp_viewport);
 
