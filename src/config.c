@@ -435,6 +435,38 @@ static struct section_def section_defs[] = {
         MT_FIELD(
             label_symbols, "abcdefghijklmnopqrstuvwxyz", parse_str, free_str,
             "Characters to use in labels"
+        ),
+        MT_FIELD(
+            highlight_color, "#00000000", parse_color, noop,
+            "Fill color for the active recursive area"
+        ),
+        MT_FIELD(
+            pointer_color, "#00000000", parse_color, noop,
+            "Crosshair color inside active recursive area"
+        ),
+        MT_FIELD(
+            line_width, "1", parse_double, noop,
+            "Border line width in logical pixels"
+        ),
+        MT_FIELD(
+            cols, "0", parse_uint8, noop,
+            "Fixed number of columns (0 = auto)"
+        ),
+        MT_FIELD(
+            rows, "0", parse_uint8, noop,
+            "Fixed number of rows (0 = auto)"
+        ),
+        MT_FIELD(
+            row_major, "0", parse_uint8, noop,
+            "Assign labels row-by-row instead of column-by-column (0 or 1)"
+        ),
+        MT_FIELD(
+            recursive, "0", parse_uint8, noop,
+            "Zoom recursively into selected tiles instead of exiting (0 or 1)"
+        ),
+        MT_FIELD(
+            anim_duration_ms, "0", parse_double, noop,
+            "Transition duration in ms for recursive tile moves (0 = instant)"
         )
     ),
     SECTION(

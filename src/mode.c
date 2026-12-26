@@ -14,10 +14,12 @@ extern struct mode_interface floating_mode_interface;
 extern struct mode_interface bisect_mode_interface;
 extern struct mode_interface split_mode_interface;
 extern struct mode_interface click_mode_interface;
+extern struct mode_interface scroll_mode_interface;
 
 struct mode_interface *mode_interfaces[] = {
-    &tile_mode_interface,  &floating_mode_interface, &bisect_mode_interface,
-    &split_mode_interface, &click_mode_interface,    NULL,
+    &tile_mode_interface,   &floating_mode_interface, &bisect_mode_interface,
+    &split_mode_interface,  &click_mode_interface,    &scroll_mode_interface,
+    NULL,
 };
 
 static struct mode_interface *find_mode_interface_by_name(char *name) {
@@ -226,4 +228,64 @@ void mode_render(struct state *state, cairo_t *cairo) {
     );
 
     render_drag_mark(state, cairo);
+}
+
+bool mode_is_animating(struct state *state) {
+    if (has_last_mode_returned(state)) {
+        return false;
+    }
+
+    struct mode_interface *iface = state->mode_interfaces[state->current_mode];
+    if (iface->is_animating == NULL) {
+        return false;
+    }
+
+    return iface->is_animating(
+        state, state->mode_states[state->current_mode]
+    );
+}
+
+bool mode_tick_scroll(struct state *state) {
+    if (has_last_mode_returned(state)) {
+        return false;
+    }
+
+    struct mode_interface *iface = state->mode_interfaces[state->current_mode];
+    if (iface->tick == NULL) {
+        return false;
+    }
+
+    return iface->tick(state, state->mode_states[state->current_mode]);
+}
+
+void mode_handle_key_release(struct state *state, xkb_keysym_t sym) {
+    if (has_last_mode_returned(state)) {
+        return;
+    }
+
+    struct mode_interface *iface = state->mode_interfaces[state->current_mode];
+    if (iface->key_release != NULL) {
+        iface->key_release(
+            state, state->mode_states[state->current_mode], sym
+        );
+    }
+}
+
+void mode_switch_to(struct state *state, char *name) {
+    struct mode_interface *target = find_mode_interface_by_name(name);
+    if (target == NULL) {
+        return;
+    }
+
+    if (!has_last_mode_returned(state) &&
+        state->mode_states[state->current_mode] != NULL) {
+        state->mode_interfaces[state->current_mode]->free(
+            state->mode_states[state->current_mode]
+        );
+    }
+
+    state->mode_interfaces[0] = target;
+    state->mode_interfaces[1] = NULL;
+    state->current_mode       = 0;
+    state->mode_states[0]     = target->enter(state, state->initial_area);
 }

@@ -86,14 +86,22 @@ static void send_transparent_frame(struct state *state) {
     wl_surface_commit(state->wl_surface);
 }
 
+static void request_frame(struct state *state);
+
 static void surface_callback_done(
     void *data, struct wl_callback *callback, uint32_t callback_data
 ) {
     struct state *state = data;
-    send_frame(state);
+    if (!mode_tick_scroll(state)) {
+        send_frame(state);
+    }
 
     wl_callback_destroy(state->wl_surface_callback);
     state->wl_surface_callback = NULL;
+
+    if (state->running && mode_is_animating(state)) {
+        request_frame(state);
+    }
 }
 
 const struct wl_callback_listener surface_callback_listener = {
@@ -249,7 +257,10 @@ static void handle_keyboard_key(
     void *data, struct wl_keyboard *keyboard, uint32_t serial, uint32_t time,
     uint32_t key, uint32_t key_state
 ) {
-    struct seat        *seat = data;
+    struct seat *seat = data;
+    if (seat->xkb_state == NULL) {
+        return;
+    }
     char                text[64];
     const xkb_keycode_t key_code = key + 8;
     const xkb_keysym_t  key_sym =
@@ -257,12 +268,32 @@ static void handle_keyboard_key(
     xkb_keysym_to_utf8(key_sym, text, sizeof(text));
 
     if (key_state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+        uint32_t mods = 0;
+        if (xkb_state_mod_name_is_active(
+                seat->xkb_state, XKB_MOD_NAME_SHIFT, XKB_STATE_MODS_EFFECTIVE
+            ) > 0) {
+            mods |= WL_KBPTR_MOD_SHIFT;
+        }
+        if (xkb_state_mod_name_is_active(
+                seat->xkb_state, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE
+            ) > 0) {
+            mods |= WL_KBPTR_MOD_CTRL;
+        }
+        if (xkb_state_mod_name_is_active(
+                seat->xkb_state, XKB_MOD_NAME_ALT, XKB_STATE_MODS_EFFECTIVE
+            ) > 0) {
+            mods |= WL_KBPTR_MOD_ALT;
+        }
+        seat->state->last_mods = mods;
+
         bool redraw = mode_handle_key(seat->state, key_sym, text);
         if (has_last_mode_returned(seat->state)) {
             seat->state->running = false;
         } else if (redraw) {
             request_frame(seat->state);
         }
+    } else if (key_state == WL_KEYBOARD_KEY_STATE_RELEASED) {
+        mode_handle_key_release(seat->state, key_sym);
     }
 }
 
@@ -272,6 +303,9 @@ static void handle_keyboard_modifiers(
     uint32_t group
 ) {
     struct seat *seat = data;
+    if (seat->xkb_state == NULL) {
+        return;
+    }
     xkb_state_update_mask(
         seat->xkb_state, mods_depressed, mods_latched, mods_locked, 0, 0, group
     );
@@ -953,6 +987,12 @@ int main(int argc, char **argv) {
     } else {
         status_code = state.config.general.cancellation_status_code;
     }
+
+    if (state.drag_held) {
+        pointer_drag_up(&state);
+    }
+
+    waybar_set_mode(NULL);
 
     if (state.wl_virtual_pointer_mgr != NULL) {
         zwlr_virtual_pointer_manager_v1_destroy(state.wl_virtual_pointer_mgr);

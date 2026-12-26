@@ -31,6 +31,11 @@
 // This should cover a initial maximum area with a width and height of 65536
 // pixels.
 #define BISECT_MAX_HISTORY 16
+#define TILE_MAX_HISTORY   16
+
+#define WL_KBPTR_MOD_SHIFT (1u << 0)
+#define WL_KBPTR_MOD_CTRL  (1u << 1)
+#define WL_KBPTR_MOD_ALT   (1u << 2)
 
 // Split history of up to a resolution of 65536x65536 assuming equal number of
 // divisions each way.
@@ -43,6 +48,9 @@ struct mode_interface;
 
 struct tile_mode_state {
     struct rect area;
+    struct rect root_area;
+    struct rect history[TILE_MAX_HISTORY];
+    int         history_len;
 
     int sub_area_rows;
     int sub_area_width;
@@ -56,6 +64,11 @@ struct tile_mode_state {
     label_symbols_t   *label_symbols;
 
     cairo_font_face_t *label_font_face;
+
+    bool   anim_active;
+    double anim_start_ms;
+    double anim_from_x, anim_from_y, anim_from_w, anim_from_h;
+    double anim_curr_x, anim_curr_y, anim_curr_w, anim_curr_h;
 };
 
 struct floating_mode_state {
@@ -142,6 +155,9 @@ struct state {
     int32_t                        drag_start_x;
     int32_t                        drag_start_y;
     int                            drag_phase;
+    bool                           drag_held;
+    struct zwlr_virtual_pointer_v1 *drag_vptr;
+    uint32_t                       last_mods;
 };
 
 #endif

@@ -14,4 +14,13 @@ void drag_pointer(
     uint32_t end_y
 );
 
+void pointer_drag_down(struct state *state, uint32_t x, uint32_t y);
+void pointer_drag_move(struct state *state, uint32_t x, uint32_t y);
+void pointer_drag_up(struct state *state);
+void pointer_click_at(
+    struct state *state, uint32_t x, uint32_t y, uint32_t btn, int count
+);
+
+void waybar_set_mode(const char *mode);
+
 #endif

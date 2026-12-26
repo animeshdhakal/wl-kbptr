@@ -63,8 +63,8 @@ enum bisect_division {
 
 static void
 bisect_mode_move_pointer(struct state *state, struct bisect_mode_state *ms) {
-    struct rect *r = &ms->areas[ms->current];
-    move_pointer(state, r->x + r->w / 2, r->y + r->h / 2, CLICK_NONE);
+    (void)state;
+    (void)ms;
 }
 
 void *bisect_mode_enter(struct state *state, struct rect area) {
@@ -131,8 +131,8 @@ static void division_4_or_8_render(
     const int sub_area_height_off = area->h % sub_area_rows;
 
     const bool inner_labels = config->label_font_size < sub_area_height;
-    const int  font_size =
-        max(min(512, sub_area_height * .9), config->label_font_size);
+    const double font_size =
+        min(config->label_font_size * 1.5, max(12.0, sub_area_height * 0.45));
 
     cairo_set_font_face(cairo, ms->label_font_face);
     cairo_set_font_size(cairo, font_size);
@@ -146,6 +146,7 @@ static void division_4_or_8_render(
             const int w = sub_area_width + (i < sub_area_width_off ? 1 : 0);
             const int h = sub_area_height + (j < sub_area_height_off ? 1 : 0);
 
+            cairo_set_operator(cairo, CAIRO_OPERATOR_OVER);
             cairo_set_source_u32(
                 cairo, (i + j) % 2 == 0 ? config->even_area_bg_color
                                         : config->odd_area_bg_color
@@ -153,8 +154,8 @@ static void division_4_or_8_render(
             cairo_rectangle(cairo, x, y, w, h);
             cairo_fill(cairo);
 
-            cairo_set_line_width(cairo, 1);
-            cairo_rectangle(cairo, x + .5, y + .5, w - 1, h - 1);
+            cairo_set_line_width(cairo, 1.5);
+            cairo_rectangle(cairo, x + 0.75, y + 0.75, w - 1.5, h - 1.5);
             cairo_set_source_u32(
                 cairo, (i + j) % 2 == 0 ? config->even_area_border_color
                                         : config->odd_area_border_color
@@ -163,7 +164,7 @@ static void division_4_or_8_render(
 
             if (inner_labels) {
                 cairo_set_source_u32(cairo, config->label_color);
-                char *label = state->home_row[i + j * sub_area_columns];
+                char *label = state->home_row[i + j * 4];
                 cairo_text_extents_t te;
                 cairo_text_extents(cairo, label, &te);
                 cairo_move_to(
@@ -209,8 +210,8 @@ static void division_4_or_8_render(
             );
         } else {
             snprintf(
-                label, sizeof(label), "%s %s", state->home_row[2],
-                state->home_row[3]
+                label, sizeof(label), "%s %s", state->home_row[4],
+                state->home_row[5]
             );
         }
 
@@ -227,8 +228,21 @@ static bool division_4_or_8_idx_to_rect(
     enum bisect_division division, int idx, struct rect *area, struct rect *rect
 ) {
     bool divide_8 = division == DIVISION_8;
-    if (!divide_8 && idx >= 4) {
-        return false;
+    int  i, j;
+    if (divide_8) {
+        if (idx < 0 || idx >= 8) {
+            return false;
+        }
+        i = idx % 4;
+        j = idx / 4;
+    } else {
+        switch (idx) {
+        case 0: i = 0; j = 0; break;
+        case 1: i = 1; j = 0; break;
+        case 4: i = 0; j = 1; break;
+        case 5: i = 1; j = 1; break;
+        default: return false;
+        }
     }
 
     const int sub_area_columns = divide_8 ? 4 : 2;
@@ -238,9 +252,6 @@ static bool division_4_or_8_idx_to_rect(
     const int sub_area_width_off  = area->w % sub_area_columns;
     const int sub_area_height     = area->h / sub_area_rows;
     const int sub_area_height_off = area->h % sub_area_rows;
-
-    const int i = idx % sub_area_columns;
-    const int j = idx / sub_area_columns;
 
     rect->x = area->x + i * sub_area_width + min(i, sub_area_width_off);
     rect->y = area->y + j * sub_area_height + min(j, sub_area_height_off);
@@ -436,10 +447,35 @@ bisect_mode_render(struct state *state, void *mode_state, cairo_t *cairo) {
     cairo_stroke(cairo);
 }
 
+static void
+bisect_nudge_area(struct bisect_mode_state *ms, int dx, int dy) {
+    struct rect *root = &ms->areas[0];
+    struct rect *area = &ms->areas[ms->current];
+    int          nx   = area->x + dx;
+    int          ny   = area->y + dy;
+    if (nx < root->x) {
+        nx = root->x;
+    }
+    if (ny < root->y) {
+        ny = root->y;
+    }
+    if (nx + area->w > root->x + root->w) {
+        nx = root->x + root->w - area->w;
+    }
+    if (ny + area->h > root->y + root->h) {
+        ny = root->y + root->h - area->h;
+    }
+    area->x = nx;
+    area->y = ny;
+}
+
 static bool bisect_mode_key(
     struct state *state, void *mode_state, xkb_keysym_t keysym, char *text
 ) {
-    struct bisect_mode_state *ms = mode_state;
+    struct bisect_mode_state *ms    = mode_state;
+    const bool                shift = (state->last_mods & WL_KBPTR_MOD_SHIFT) != 0;
+    const bool                ctrl  = (state->last_mods & WL_KBPTR_MOD_CTRL) != 0;
+    const bool                alt   = (state->last_mods & WL_KBPTR_MOD_ALT) != 0;
 
     switch (keysym) {
     case XKB_KEY_Escape:
@@ -448,8 +484,38 @@ static bool bisect_mode_key(
 
     case XKB_KEY_Return:
     case XKB_KEY_space:
+        state->click = ctrl ? CLICK_RIGHT_BTN : CLICK_LEFT_BTN;
         enter_next_mode(state, ms->areas[ms->current]);
+        return false;
+
+    case XKB_KEY_M:
+        if (shift) {
+            state->click = CLICK_MIDDLE_BTN;
+            enter_next_mode(state, ms->areas[ms->current]);
+            return false;
+        }
+        break;
+
+    case XKB_KEY_comma:
+        ms->current = 0;
         return true;
+
+    case XKB_KEY_Up:
+    case XKB_KEY_Down:
+    case XKB_KEY_Left:
+    case XKB_KEY_Right: {
+        struct rect *area   = &ms->areas[ms->current];
+        int          step_x = ctrl ? area->w : (alt ? 150 : (shift ? 5 : 25));
+        int          step_y = ctrl ? area->h : (alt ? 150 : (shift ? 5 : 25));
+        int dx = keysym == XKB_KEY_Left ? -step_x
+                 : keysym == XKB_KEY_Right ? step_x
+                                           : 0;
+        int dy = keysym == XKB_KEY_Up ? -step_y
+                 : keysym == XKB_KEY_Down ? step_y
+                                          : 0;
+        bisect_nudge_area(ms, dx, dy);
+        return true;
+    }
 
     case XKB_KEY_BackSpace:
         if (ms->current > 0) {
@@ -467,25 +533,8 @@ static bool bisect_mode_key(
         struct rect         *area     = &ms->areas[ms->current];
         enum bisect_division division = determine_division(area);
 
-        int matched_i = find_str(state->home_row, HOME_ROW_LEN_WITH_BTN, text);
+        int matched_i = find_str(state->home_row, HOME_ROW_LEN, text);
         if (matched_i < 0) {
-            return false;
-        }
-
-        if (matched_i >= HOME_ROW_LEN) {
-            switch (matched_i) {
-            case HOME_ROW_LEFT_CLICK:
-                state->click = CLICK_LEFT_BTN;
-                break;
-            case HOME_ROW_RIGHT_CLICK:
-                state->click = CLICK_RIGHT_BTN;
-                break;
-            case HOME_ROW_MIDDLE_CLICK:
-                state->click = CLICK_MIDDLE_BTN;
-                break;
-            }
-
-            enter_next_mode(state, ms->areas[ms->current]);
             return false;
         }
 
@@ -498,7 +547,6 @@ static bool bisect_mode_key(
                 division, matched_i, area, new_area
             )) {
             ms->current++;
-            bisect_mode_move_pointer(state, ms);
             return true;
         }
     }

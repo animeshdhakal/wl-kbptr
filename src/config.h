@@ -25,9 +25,17 @@ struct mode_tile_config {
     uint32_t                  unselectable_bg_color;
     uint32_t                  selectable_bg_color;
     uint32_t                  selectable_border_color;
+    uint32_t                  highlight_color;
+    uint32_t                  pointer_color;
+    double                    line_width;
     char                     *label_font_family;
     struct relative_font_size label_font_size;
     char                     *label_symbols;
+    uint8_t                   cols;
+    uint8_t                   rows;
+    uint8_t                   row_major;
+    uint8_t                   recursive;
+    double                    anim_duration_ms;
 };
 
 enum floating_mode_source {

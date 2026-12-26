@@ -14,12 +14,15 @@ struct mode_interface {
     void *(*enter)(struct state *, struct rect area);
     void (*reenter)(struct state *, void *mode_state);
     bool (*key)(struct state *, void *mode_state, xkb_keysym_t, char *text);
+    void (*key_release)(struct state *, void *mode_state, xkb_keysym_t);
     void (*render)(struct state *, void *mode_state, cairo_t *);
     void (*free)(void *mode_state);
     // Called when the selection is restarted for a second drag pick.
     // Should reset the mode to its initial state without re-doing setup
     // (e.g., clear label selections but keep loaded areas).
     void (*restart)(struct state *, void *mode_state);
+    bool (*is_animating)(struct state *, void *mode_state);
+    bool (*tick)(struct state *, void *mode_state);
 };
 
 extern struct mode_interface *mode_interfaces[];
@@ -35,6 +38,10 @@ bool has_last_mode_returned(struct state *);
 bool reenter_prev_mode(struct state *);
 void free_mode_states(struct state *);
 bool mode_handle_key(struct state *, xkb_keysym_t, char *text);
+void mode_handle_key_release(struct state *, xkb_keysym_t);
 void mode_render(struct state *, cairo_t *);
+bool mode_is_animating(struct state *);
+bool mode_tick_scroll(struct state *);
+void mode_switch_to(struct state *, char *name);
 
 #endif
